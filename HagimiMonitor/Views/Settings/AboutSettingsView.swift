@@ -3,9 +3,6 @@ import OSLog
 import SwiftUI
 
 struct AboutSettingsView: View {
-    #if DIRECT_DISTRIBUTION
-    @ObservedObject private var updateService = UpdateService.shared
-    #endif
     @State private var isExportingLogs = false
     @State private var logExportMessage: String?
     @State private var isShowingLicenses = false
@@ -113,48 +110,8 @@ struct AboutSettingsView: View {
             title: "HagimiMonitor",
             subtitle: String(localized: "about.version") + " \(appVersion)",
             imageName: "AboutIcon"
-        ) {
-            updateAccessory
-        }
+        ) { EmptyView() }
     }
-
-    @ViewBuilder
-    private var updateAccessory: some View {
-        // 更新入口按分发渠道拆分:仅直接分发(GitHub)版内置检查更新逻辑;
-        // App Store 版的更新完全交由 App Store 管理,此处不显示任何更新入口
-        // (亦符合 App Store 审核要求:不得在 App 内引导用户去 App 外下载安装)。
-        #if DIRECT_DISTRIBUTION
-        VStack(alignment: .trailing, spacing: 6) {
-            // 主入口:Sparkle 自更新。点击后由 Sparkle 接管——弹出带更新日志的窗口、
-            // App 内下载校验、替换并重启,全程无需用户离开 App。
-            primaryButton(title: updateButtonTitle) {
-                updateService.checkForUpdates()
-            }
-            .disabled(!updateService.canCheckForUpdates)
-
-            // 兜底副入口(始终显示):网络不佳、Sparkle 下载不动时,让用户跳转浏览器
-            // 到 GitHub Releases 手动下载安装包。
-            Button {
-                NSWorkspace.shared.open(releasesURL)
-            } label: {
-                Text(String(localized: "about.download-from-github"))
-                    .font(.caption)
-            }
-            .buttonStyle(.link)
-        }
-        #else
-        EmptyView()
-        #endif
-    }
-
-    #if DIRECT_DISTRIBUTION
-    private var updateButtonTitle: String {
-        guard let version = updateService.availableUpdateVersion else {
-            return String(localized: "about.check-updates")
-        }
-        return String(localized: "about.update-to-version \(version)")
-    }
-    #endif
 
     @ViewBuilder
     private var exportLogsButton: some View {
@@ -200,17 +157,6 @@ struct AboutSettingsView: View {
                     logExportMessage = String(localized: "about.export-logs-failed")
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func primaryButton(title: String, action: @escaping () -> Void) -> some View {
-        if #available(macOS 26, *) {
-            Button(title, action: action)
-                .buttonStyle(.glassProminent)
-        } else {
-            Button(title, action: action)
-                .buttonStyle(.borderedProminent)
         }
     }
 }

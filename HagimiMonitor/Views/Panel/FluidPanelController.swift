@@ -492,7 +492,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     /// 内部 ScrollView 滚动,header 固定在外、不参与滚动。
     private let layoutMetrics = FluidPanelLayoutMetrics()
 
-    /// 指标(文本)模式下,上一次成功栅格化所用的关键输入。$modules 每秒发布(网络字节
+    /// 指标(文本)模式下,上一次成功栅格化所用的关键输入。采样读数可能变化(网络字节
     /// 几乎每秒都变),但格式化后的菜单栏指标文本往往不变;文字/外观/布局/scale/徽章
     /// 全等时据此跳过 ImageRenderer 快照,消除「指标模式每秒重绘」这一常驻 CPU 热点。
     private var lastMetricsRenderKey: MenuBarMetricsRenderKey?
@@ -727,28 +727,31 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
                 }
             }
             .store(in: &cancellables)
-        // 环的进度和颜色都来自同一显示值，不再用每秒模块回报重刷原始颜色；
-        // 指标模式沿面板可见模块变化刷新图标。
-        store.$modules
-            .sink { [weak self] _ in
-                guard let self, self.store.settings.menuBarDisplayMode == .metrics else { return }
-                self.refreshStatusItemImage()
+        // 由菜单栏时钟驱动，面板和统计的高频样本不需要逐帧重绘。
+        // 监听独立信号，隐藏某个面板模块时也能更新对应的菜单栏指标。
+        store.menuBarDidRefresh
+            .sink { [weak self] in
+                guard let self else { return }
+                if self.store.settings.menuBarDisplayMode == .metrics {
+                    self.refreshStatusItemImage()
+                } else {
+                    self.updateStatusItemAccessibilityValue(
+                        displayedLoad: self.store.loadAnimator.displayedComputeLoad,
+                        coreLevel: self.store.loadAnimator.displayedCoreLevel
+                    )
+                }
             }
             .store(in: &cancellables)
-        // 环形模式下沿未过滤的全量采样流同步刷新 VoiceOver 分项读数，
-        // 避免隐藏 CPU/GPU/内存监控行后分项摘要滞留（内部已去重且不重绘图像）。
-        store.allModulesPublisher
-            .sink { [weak self] _ in
-                guard let self, self.store.settings.menuBarDisplayMode == .ring else { return }
-                self.updateStatusItemAccessibilityValue(
-                    displayedLoad: self.store.loadAnimator.displayedComputeLoad,
-                    coreLevel: self.store.loadAnimator.displayedCoreLevel
-                )
-            }
+
+        Publishers.CombineLatest(store.settings.$menuBarMetricLayoutStyle, store.settings.$menuBarMetricKinds)
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshStatusItemImage() }
             .store(in: &cancellables)
 
         // 告警红点起灭:立即重刷,不等下一秒的 modules tick。
         PressureAlertCenter.shared.$menuBarUnread
+            .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshStatusItemImage() }
             .store(in: &cancellables)
 
@@ -1296,7 +1299,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
                 increaseContrast: increaseContrast
             )
             // 负载未跨整数桶 / 外观未变时,image(...) 返回同一缓存 NSImage 对象。此时跳过
-            // button.image 重新赋值:$modules 每秒 tick 都会触发本方法,重复赋同一张图会让
+            // button.image 重新赋值:外观和徽章的变化也会触发本方法,重复赋同一张图会让
             // AppKit 反复为其生成缓存位图 rep(NSCGImageSnapshotRep),静置也持续累积。
             // 直接比较 statusItem.button?.image(真实显示状态),而非另开一个影子变量:
             // 后者在指标模式分支改写 button.image 后不会同步更新,会导致「指标→环形」
@@ -1336,7 +1339,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
 
         // autoreleasepool 确保每次快照产生的 CG/SVG 中间对象在本次调用结束即释放,不再攒到内存高水位。
         autoreleasepool {
-            let label = MenuBarStatusLabel(store: store, darkMode: isDark)
+            let label = MenuBarMetricLabel(items: renderKey.items, layoutStyle: renderKey.layout)
                 .environment(\.colorScheme, isDark ? .dark : .light)
                 .padding(.horizontal, Self.statusItemHorizontalPadding)
                 .fixedSize()

@@ -145,6 +145,7 @@ struct MenuBarMetricLabel: View {
                 .font(Font(MenuBarMetricWidthEngine.compactLabelFont))
                 .opacity(0.64)
             compactValueText(for: item)
+                .fixedSize()
         }
         .frame(width: MenuBarMetricWidthEngine.compactCellWidth(for: item.kind))
     }

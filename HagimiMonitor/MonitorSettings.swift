@@ -3,6 +3,10 @@ import Foundation
 import ServiceManagement
 import SwiftUI
 
+enum MenuBarRefreshInterval: Int, CaseIterable {
+    case one = 1, two = 2, three = 3, five = 5, six = 6, ten = 10, fifteen = 15
+}
+
 enum AppThemePreference: String, CaseIterable, Identifiable {
     case system
     case light
@@ -190,6 +194,7 @@ final class MonitorSettings: ObservableObject {
     @Published var ringSource: HaloRingSource = .combined
     @Published var menuBarDisplayMode: MenuBarDisplayMode = .ring
     @Published private(set) var menuBarMetricKinds: [MenuBarMetricKind] = MenuBarMetricKind.defaultSelection
+    @Published var menuBarRefreshInterval: MenuBarRefreshInterval = .three
     @Published var menuBarMetricLayoutStyle: MenuBarMetricLayoutStyle = .icon
     @Published var displayModuleVisible: Bool = false
     @Published var displayControlMenuBarEnabled: Bool = false
@@ -326,6 +331,9 @@ final class MonitorSettings: ObservableObject {
 
         let menuBarDisplayModeRawValue = defaults.string(forKey: Keys.menuBarDisplayMode) ?? MenuBarDisplayMode.ring.rawValue
         menuBarDisplayMode = MenuBarDisplayMode(rawValue: menuBarDisplayModeRawValue) ?? .ring
+        let storedInterval = defaults.object(forKey: Keys.menuBarRefreshInterval) as? Int
+            ?? defaults.object(forKey: "settings.globalRefreshInterval") as? Int
+        menuBarRefreshInterval = storedInterval.flatMap(MenuBarRefreshInterval.init(rawValue:)) ?? .three
         // 旧键仅存「图标/文字」两态前缀样式,其历史存储值作为迁移兜底,避免升级后静默重置为默认值。
         let legacyPrefixStyleRawValue = defaults.string(forKey: Keys.legacyMenuBarMetricPrefixStyle)
         let layoutStyleRawValue = defaults.string(forKey: Keys.menuBarMetricLayoutStyle) ?? legacyPrefixStyleRawValue ?? MenuBarMetricLayoutStyle.icon.rawValue
@@ -1166,6 +1174,13 @@ final class MonitorSettings: ObservableObject {
             }
             .store(in: &cancellables)
 
+        $menuBarRefreshInterval
+            .dropFirst()
+            .sink { [weak self] interval in
+                self?.persist(interval.rawValue, forKey: Keys.menuBarRefreshInterval)
+            }
+            .store(in: &cancellables)
+
         $menuBarMetricLayoutStyle
             .dropFirst()
             .sink { [weak self] newValue in
@@ -1542,6 +1557,7 @@ private enum Keys {
     static let ringSource = "settings.ringSource"
     static let menuBarDisplayMode = "settings.menuBar.displayMode"
     static let menuBarMetricKinds = "settings.menuBar.metricKinds"
+    static let menuBarRefreshInterval = "settings.menuBar.refreshInterval"
     static let menuBarMetricLayoutStyle = "settings.menuBar.metricLayoutStyle"
     /// 遗留键名:仅用于读取迁移,不写入。
     static let legacyMenuBarMetricPrefixStyle = "settings.menuBar.metricPrefixStyle"

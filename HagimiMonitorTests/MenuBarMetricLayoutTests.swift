@@ -100,9 +100,25 @@ struct MenuBarMetricLayoutTests {
         #expect(MenuBarMetricWidthEngine.minInterPairGap(for: .text) == 8)
     }
 
+    @Test func compactCPUAndPowerHaveStableWidth() throws {
+        var widths: [Int] = []
+        for (cpu, power) in [("7%", "10W"), ("100%", "888W"), ("--%", "--W")] {
+            let items = [MenuBarMetricItem(kind: .cpuUsage, value: cpu),
+                         MenuBarMetricItem(kind: .systemPower, value: power)]
+            let renderer = ImageRenderer(content: MenuBarMetricLabel(items: items, layoutStyle: .compact)
+                .padding(.horizontal, 2).fixedSize())
+            renderer.scale = 2
+            let image = try #require(renderer.cgImage)
+            widths.append(image.width)
+            #expect(image.height <= 44)
+        }
+        #expect(Set(widths).count == 1)
+        #expect(widths.allSatisfy { $0 > 0 && $0 <= 120 })
+    }
+
     @Test("Compact column widths cover prefix and split units within 22pt menu bar height")
     func compactWidthsAndRenderedHeightFitMenuBar() throws {
-        #expect(MenuBarMetricWidthEngine.compactInterCellSpacing == 7)
+        #expect(MenuBarMetricWidthEngine.compactInterCellSpacing == 2.5)
 
         let worstSamples: [MenuBarMetricKind: String] = [
             .cpuUsage: "100%",

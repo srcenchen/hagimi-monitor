@@ -223,6 +223,7 @@ enum ReportWindowPresenter {
                 handleWindowClose()
             },
             onVisibilityChange: { [weak vm] isVisible in
+                AppDelegate.shared?.store.setReportVisible(isVisible)
                 vm?.setWindowVisible(isVisible)
             }
         )

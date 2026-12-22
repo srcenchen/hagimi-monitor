@@ -667,7 +667,13 @@ final class MonitorStore: ObservableObject {
     private let panelPublications = PanelPublicationGate()
 
     private var allModules: [MonitorModule]
-    private let refreshSchedule = MonitorRefreshSchedule()
+    private var refreshSchedule = MonitorRefreshSchedule()
+    private var samplingPlan: MonitorSamplingPlan?
+    private var reportVisible = false
+    private var gameHUDActive = false
+    private var menuBarClock = MenuBarRefreshClock()
+    private var menuBarRefreshPending = true
+    let menuBarDidRefresh = PassthroughSubject<Void, Never>()
     /// Game HUD 正在显示且勾选 CPU 温度时的独立温度消费者。由 AppDelegate
     /// 从 HUD 协调器与设置接线;主面板关闭、菜单栏不含温度时仍要保留温度采样。
     private var gameHUDRequiresTemperature = false
@@ -749,22 +755,14 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
         // 采样器默认允许读取/查询;首轮采样前先同步门控,
         // 让面板仍关闭的冷启动直接使用最终状态。
         syncIdleProbeGating()
-        advance(kinds: MonitorKind.samplerBackedCases)
-        refreshSchedule.markInitialSample(at: Date())
         settings.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                self.syncSamplingPlan()
                 self.modules = self.visibleModules(from: self.allModules)
-                self.objectWillChange.send()
             }
             .store(in: &cancellables)
-
-        timerCancellable = Timer.publish(every: refreshSchedule.tickInterval, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                self?.advance()
-            }
 
         startPowerSourceMonitoring()
 
@@ -831,11 +829,6 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             }
             .store(in: &cancellables)
 
-        // 风扇后台采样:启动即常驻,不随面板显隐启停。
-        // 菜单栏风扇读数和统计都读这一路。
-        // SMC 读取(FNum/F0Ac)极轻量(单次 IOConnectCall),2s 周期对功耗无感。
-        fanSampler.start()
-
         // 蓝牙设备电量:独立采样器(IOBluetooth 连断事件驱动 + profiler 10s 兜底
         // 轮询,高成本源后台执行),结果经 Combine 回主线程。
         bluetoothSampler.$devices
@@ -900,6 +893,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             .store(in: &cancellables)
 
         startStatisticsProcessSampling()
+        syncSamplingPlan()
     }
 
     // MARK: - 统计进程采样
@@ -1071,6 +1065,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             refreshAllProcesses()
         }
         syncIdleProbeGating()
+        syncSamplingPlan()
     }
 
     /// 面板消失时调用:移除来源。当所有面板均收起时，暂停 2 秒高频定时器并清空 TOP 进程列表，切断后台开销。
@@ -1090,9 +1085,20 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             clearProcesses()
         }
         syncIdleProbeGating()
+        syncSamplingPlan()
+    }
+
+    func setReportVisible(_ visible: Bool) {
+        reportVisible = visible
+        syncSamplingPlan()
     }
 
     #if DIRECT_DISTRIBUTION
+    func setGameHUDActive(_ active: Bool) {
+        gameHUDActive = active
+        syncSamplingPlan()
+    }
+
     /// Game HUD 是独立于主面板的温度消费者:浮窗显示且勾选温度时仍按原节奏读取。
     /// 由 AppDelegate 组合协调器状态与 HUD 指标设置后写入,store 不反向依赖 HUD 对象。
     func setGameHUDRequiresTemperature(_ required: Bool) {
@@ -1328,6 +1334,8 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
 
     /// 电源状态变化时立即重采电池,不影响其他模块的既定节奏。
     private func powerSourceDidChange() {
+        // IOPS 也会发送常规电量变化，纯菜单栏模式等下一次定时读取，避免绕过用户间隔。
+        guard samplingPlan?.menuBarOnly == false else { return }
         advance(kinds: [.battery])
     }
 
@@ -1478,12 +1486,46 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
         return module.metrics.first { $0.name == name }?.numericValue
     }
 
-    private func advance() {
-        let kinds = refreshSchedule.dueKinds(at: Date())
-        guard !kinds.isEmpty else {
-            return
+    private func syncSamplingPlan() {
+        let plan = MonitorSamplingPlan(
+            interval: settings.menuBarRefreshInterval,
+            metrics: settings.menuBarDisplayMode == .metrics ? Set(settings.menuBarMetricKinds) : [],
+            panel: isPanelVisible, statistics: settings.statisticsEnabled,
+            report: reportVisible, gameHUD: gameHUDActive
+        )
+        guard samplingPlan != plan else { return }
+        let previous = samplingPlan
+        samplingPlan = plan
+        menuBarClock = MenuBarRefreshClock()
+        menuBarRefreshPending = true
+        // 统计或面板仍在运行时，改变菜单栏间隔不能重置采样游标或额外写入统计。
+        if previous?.menuBarOnly == false && !plan.menuBarOnly { return }
+        if plan.needsFan {
+            fanSampler.start(interval: plan.menuBarOnly ? max(2, plan.tickInterval) : 2)
+        } else {
+            fanSampler.stop()
         }
-        advance(kinds: kinds)
+        refreshSchedule = MonitorRefreshSchedule()
+        refreshSchedule.markInitialSample(at: Date())
+        timerCancellable = Timer.publish(every: plan.tickInterval, tolerance: min(0.25, plan.tickInterval * 0.05),
+                                         on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] _ in self?.advance() }
+        pendingSampleKinds.formIntersection(plan.kinds)
+        // 面板收起时已有最新数据，无需立即重复采样。
+        if !(previous?.menuBarOnly == false && plan.menuBarOnly) {
+            advance(kinds: plan.kinds)
+        }
+    }
+
+    private func advance() {
+        guard let plan = samplingPlan else { return }
+        if menuBarClock.tick(plan: plan) { menuBarRefreshPending = true }
+        if plan.menuBarOnly {
+            advance(kinds: plan.kinds)
+        } else {
+            advance(kinds: refreshSchedule.dueKinds(at: Date(), tolerance: 0.08))
+        }
     }
 
     private func advance(kinds: some Sequence<MonitorKind>) {
@@ -1503,7 +1545,11 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
 
     private func runSampling(kinds: Set<MonitorKind>) {
         let previousModules = allModules
-        sampler.sampleAsync(kinds: kinds, previousModules: previousModules, on: samplingQueue) { [weak self] result in
+        sampler.sampleAsync(kinds: kinds, previousModules: previousModules,
+            menuBarOnly: samplingPlan?.menuBarOnly == true,
+            needsComponentPower: samplingPlan?.needsComponentPower ?? true,
+            needsProcessEnergy: isPanelVisible && settings.isVisible(.battery),
+            on: samplingQueue) { [weak self] result in
             guard let self else { return }
             self.applySamplingResult(result, freshKinds: kinds)
         }
@@ -1563,7 +1609,11 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
         if modules != newVisibleModules {
             modules = newVisibleModules
         }
-        updateMenuBarTargetComputeLoad()
+        if menuBarRefreshPending {
+            menuBarRefreshPending = false
+            updateMenuBarTargetComputeLoad()
+            menuBarDidRefresh.send()
+        }
         #if DIRECT_DISTRIBUTION
         // Game HUD 快照发布:由 provider 内部依据活跃订阅数与勾选短路,
         // HUD 隐藏(无订阅)或无勾选时无下游开销。
@@ -1741,7 +1791,7 @@ final class MonitorRefreshSchedule {
         self.intervals = intervals
     }
 
-    func dueKinds(at date: Date) -> [MonitorKind] {
+    func dueKinds(at date: Date, tolerance: TimeInterval = 0) -> [MonitorKind] {
         // 只对采样管线类目排期:风扇/蓝牙由独立采样器驱动(见 samplerBackedCases)。
         let dueKinds = MonitorKind.samplerBackedCases.filter { kind in
             let interval = intervals[kind] ?? tickInterval
@@ -1749,7 +1799,7 @@ final class MonitorRefreshSchedule {
                 return true
             }
 
-            return date.timeIntervalSince(lastRefreshDate) >= interval
+            return date.timeIntervalSince(lastRefreshDate) >= interval - tolerance
         }
         markRefreshed(dueKinds, at: date)
         return dueKinds

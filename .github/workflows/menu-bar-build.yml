@@ -1,0 +1,65 @@
+name: Menu bar build
+on:
+  push:
+    branches: [perf/menu-bar-1.8.7]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build Direct with Xcode
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -quiet -project hagimi-monitor.xcodeproj -scheme HagimiMonitorDirect \
+            -configuration Release -destination 'generic/platform=macOS' -arch arm64 \
+            -derivedDataPath build -disableAutomaticPackageResolution \
+            CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="" MARKETING_VERSION=1.8.7-1-san \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
+          app=build/Build/Products/Release/HagimiMonitorDirect.app
+          test ! -e "$app/Contents/Frameworks/Sparkle.framework"
+          if plutil -extract SUFeedURL raw "$app/Contents/Info.plist" >/dev/null 2>&1; then exit 1; fi
+          codesign --force --sign - --options runtime "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          ditto -c -k --keepParent "$app" HagimiMonitorDirect.zip
+          shasum -a 256 HagimiMonitorDirect.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HagimiMonitorDirect-arm64
+          path: HagimiMonitorDirect.zip
+          if-no-files-found: error
+          retention-days: 7
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test sampling, power, storage and menu bar
+        run: |
+          set -euo pipefail
+          defaults write com.acerola.hagimi-monitor.direct telemetry.enabled -bool false
+          xcodebuild -version
+          xcodebuild -quiet -project hagimi-monitor.xcodeproj -scheme HagimiMonitorDirect \
+            -configuration Debug -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build -disableAutomaticPackageResolution \
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM="" CODE_SIGN_STYLE=Manual \
+            -parallel-testing-enabled NO -resultBundlePath results.xcresult \
+            -only-testing:HagimiMonitorTests/MonitorSamplingPlanTests \
+            -only-testing:HagimiMonitorTests/MenuBarMetricLayoutTests \
+            -only-testing:HagimiMonitorTests/MenuBarLoadAnimatorTests \
+            -only-testing:HagimiMonitorTests/PowerConsumerTests \
+            -only-testing:HagimiMonitorTests/BatterySamplerTests \
+            -only-testing:HagimiMonitorTests/FanSamplerTests \
+            -only-testing:HagimiMonitorTests/StorageHeaderReadingsTests \
+            -only-testing:HagimiMonitorTests/StatisticsStoreMigrationTests test
+          xcrun xcresulttool get test-results summary --path results.xcresult

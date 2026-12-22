@@ -13,11 +13,9 @@ import Foundation
 /// - 沙盒（App Store 版）连**同用户他进程**的 rusage 都拒绝，所以商店版不接入本区块。
 ///
 /// 成本：全量 ~840 个 pid 的 rusage + 路径读取实测 <10 ms，随 BatterySampler 的既有
-/// 采样节奏执行，不新增定时器；基线需连续推进，故不随面板可见性启停。
+/// 采样节奏执行，仅在面板可见时运行。长时间隐藏后以第一帧重建基线。
 /// 线程安全不变量：内部 baselines 和 smoothed 字典由 lock(NSLock) 互斥保护，支持跨线程安全调用 sample()。
 nonisolated final class ProcessEnergySampler: @unchecked Sendable {
-    static let shared = ProcessEnergySampler()
-
     private struct Baseline {
         let energyNJ: UInt64
         let startAbstime: UInt64
@@ -48,6 +46,9 @@ nonisolated final class ProcessEnergySampler: @unchecked Sendable {
         defer { lock.unlock() }
         let uptime = ProcessInfo.processInfo.systemUptime
 
+        // 每帧仅保留本次仍可读取的进程，避免退出进程的 PID 长期堆积。
+        var nextBaselines: [pid_t: Baseline] = [:]
+        nextBaselines.reserveCapacity(baselines.count)
         var joinedWatts: [pid_t: Double] = [:]
         let parentIndex = ProcessParentIndex()
         for pid in Self.allPids() {
@@ -62,7 +63,7 @@ nonisolated final class ProcessEnergySampler: @unchecked Sendable {
             let energy = info.ri_energy_nj
             let startAbstime = info.ri_proc_start_abstime
             // 基线逐帧推进：即使本帧算不出功率（新进程/窗口过长），也不能让窗口持续拉大。
-            defer { baselines[pid] = Baseline(energyNJ: energy, startAbstime: startAbstime, uptime: uptime) }
+            nextBaselines[pid] = Baseline(energyNJ: energy, startAbstime: startAbstime, uptime: uptime)
             guard let baseline = baselines[pid],
                   baseline.startAbstime == startAbstime,
                   energy >= baseline.energyNJ
@@ -90,6 +91,7 @@ nonisolated final class ProcessEnergySampler: @unchecked Sendable {
             joinedWatts[owner, default: 0] += watts
         }
 
+        baselines = nextBaselines
         return consumeLocked(joinedWatts: joinedWatts, at: uptime, excludedPID: excludedPID)
     }
 

@@ -59,11 +59,15 @@ final class FanSampler {
     /// 该值在初始化时确定,`fans` 数组则随每次采样动态更新。
     var available: Bool { fanCount > 0 }
 
-    func start() {
-        guard available, timer == nil else { return }
+    private var activeInterval: TimeInterval?
+
+    func start(interval: TimeInterval = FanSampler.sampleInterval) {
+        guard available, activeInterval != interval else { return }
+        stop()
+        activeInterval = interval
         // 启动后立即采一次,避免面板展开时空白 2s
         sample()
-        timer = Timer.publish(every: Self.sampleInterval, on: .main, in: .common)
+        timer = Timer.publish(every: interval, tolerance: 0.15, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
                 self?.sample()
@@ -73,6 +77,7 @@ final class FanSampler {
     func stop() {
         timer?.cancel()
         timer = nil
+        activeInterval = nil
     }
 
     private func sample() {

@@ -4,7 +4,6 @@ import SwiftUI
 /// 第三方开源软件/素材声明列表。由「关于」页的开源软件声明行弹出（`.sheet`）。
 ///
 /// 列出本 App 实际打包/使用的第三方开源组件与素材，含名称、用途、许可证与项目地址。
-/// Sparkle 仅在直接分发版链接，故用 `#if DIRECT_DISTRIBUTION` 条件收录。
 struct OpenSourceLicensesView: View {
     let onClose: () -> Void
 
@@ -36,14 +35,6 @@ struct OpenSourceLicensesView: View {
             Entry(name: "macmon", note: String(localized: "about.open-source.macmon.note"),
                   license: "MIT License · Copyright © 2024 vladkens",
                   url: URL(string: "https://github.com/vladkens/macmon")!)
-        )
-        list.append(
-            Entry(
-                name: "Sparkle",
-                note: String(localized: "about.open-source.sparkle.note"),
-                license: "MIT License",
-                url: URL(string: "https://github.com/sparkle-project/Sparkle")!
-            )
         )
         #endif
         return list

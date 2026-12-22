@@ -33,10 +33,10 @@ enum MenuBarMetricWidthEngine {
     static let compactLabelFontSize: CGFloat = 7
 
     /// 紧凑模式下排主数字字号。
-    static let compactValueFontSize: CGFloat = 10
+    static let compactValueFontSize: CGFloat = 9.5
 
     /// 紧凑模式下排尾部单位字号:比主数字小一档，形成组尾视觉收口。
-    static let compactUnitFontSize: CGFloat = 7.5
+    static let compactUnitFontSize: CGFloat = 7
 
     /// icon 字号:比数值小 2pt,让数字视觉上比 icon 略大一圈(贴近 iStat Menus
     /// 「数字突出、icon 作标识」的视觉权重)。icon 与文本前缀共用此测量口径。
@@ -49,7 +49,7 @@ enum MenuBarMetricWidthEngine {
     static let minInterPairGap: CGFloat = 7
 
     /// 紧凑模式指标列之间的间距。
-    static let compactInterCellSpacing: CGFloat = 7
+    static let compactInterCellSpacing: CGFloat = 2.5
 
     static func minInterPairGap(for layout: MenuBarMetricLayoutStyle) -> CGFloat {
         switch layout {
@@ -268,14 +268,14 @@ enum MenuBarMetricWidthEngine {
 
     // MARK: - 紧凑模式列宽
 
-    /// 紧凑模式各指标固定列宽：取「上排标签宽」与「下排拆分单位后的最宽可能值」较大者 +2pt 亚像素兜底。
+    /// 紧凑模式各指标固定列宽：取「上排标签宽」与「下排拆分单位后的最宽可能值」较大者，向上取整。
     private static let compactCellWidths: [MenuBarMetricKind: CGFloat] = {
         var cache: [MenuBarMetricKind: CGFloat] = [:]
         for kind in MenuBarMetricKind.allCases {
             let labelWidth = measuredTextWidth(of: textPrefix(for: kind), font: compactLabelFont)
             let reserved = reservedValues[kind] ?? reservedFallback
             let valueWidth = measuredCompactValueWidth(of: reserved)
-            cache[kind] = ceil(max(labelWidth, valueWidth)) + 2
+            cache[kind] = ceil(max(labelWidth, valueWidth))
         }
         return cache
     }()

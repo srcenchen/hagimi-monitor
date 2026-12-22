@@ -6,10 +6,6 @@
 	objectVersion = 77;
 	objects = {
 
-/* Begin PBXBuildFile section */
-		5AA0000000000000000000A3 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 5AA0000000000000000000A2 /* Sparkle */; };
-/* End PBXBuildFile section */
-
 /* Begin PBXContainerItemProxy section */
 		2E0C71992FB19C2E00908371 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -83,7 +79,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				5AA0000000000000000000A3 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -202,7 +197,6 @@
 			);
 			name = HagimiMonitorDirect;
 			packageProductDependencies = (
-				5AA0000000000000000000A2 /* Sparkle */,
 				5BB0000000000000000000B2 /* KeyboardShortcuts */,
 			);
 			productName = HagimiMonitor;
@@ -246,7 +240,6 @@
 			mainGroup = 2E0C71802FB19C2D00908371;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				5AA0000000000000000000A1 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				5BB0000000000000000000B1 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -635,7 +628,7 @@
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = " /System/Library/PrivateFrameworks";
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Config/SparkleInfo.plist;
+				INFOPLIST_FILE = Config/DirectInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = HagimiMonitor;
 				INFOPLIST_KEY_CFBundleLocalizations = "en zh-Hans";
 				INFOPLIST_KEY_CFBundleShortVersionString = "$(MARKETING_VERSION)";
@@ -685,7 +678,7 @@
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = " /System/Library/PrivateFrameworks";
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Config/SparkleInfo.plist;
+				INFOPLIST_FILE = Config/DirectInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = HagimiMonitor;
 				INFOPLIST_KEY_CFBundleLocalizations = "en zh-Hans";
 				INFOPLIST_KEY_CFBundleShortVersionString = "$(MARKETING_VERSION)";
@@ -771,14 +764,6 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		5AA0000000000000000000A1 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/sparkle-project/Sparkle";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.6.0;
-			};
-		};
 		5BB0000000000000000000B1 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sindresorhus/KeyboardShortcuts";
@@ -790,11 +775,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		5AA0000000000000000000A2 /* Sparkle */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 5AA0000000000000000000A1 /* XCRemoteSwiftPackageReference "Sparkle" */;
-			productName = Sparkle;
-		};
 		5BB0000000000000000000B2 /* KeyboardShortcuts */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 5BB0000000000000000000B1 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */;

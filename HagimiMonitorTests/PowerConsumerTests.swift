@@ -81,6 +81,16 @@ struct PowerConsumerTests {
         #expect(ReportLiveReadings.readings(for: failed) == nil)
     }
 
+    @Test func menuBarSystemPowerDoesNotReadComponentChannelsOrRankProcesses() throws {
+        let power = CountingPowerSampler()
+        let sampler = SystemMonitorSampler(powerSampler: power)
+        let snapshot = try sampler.sample(kinds: [MonitorKind.gpu, .memory, .battery],
+            previousModules: [], menuBarOnly: true, needsComponentPower: false).get()
+        #expect(power.count == 0)
+        let battery = try #require(snapshot.modules.first { $0.kind == .battery })
+        #expect(battery.processEnergy == nil)
+    }
+
     @Test func sharedPowerFrameSamplesOnceAndRespectsRequestedKinds() {
         let power = CountingPowerSampler()
         let sampler = SystemMonitorSampler(powerSampler: power)

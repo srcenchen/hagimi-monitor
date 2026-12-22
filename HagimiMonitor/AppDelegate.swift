@@ -150,6 +150,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = gameHUDCoordinator
         // 浮窗显隐不走负载动画,徽章要在同一轮界面更新里跟上。
         fluidPanelController.observeGameHUDBadge(gameHUDCoordinator)
+        gameHUDCoordinator.$isSessionActive
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak store] active in store?.setGameHUDActive(active) }
+            .store(in: &startupCancellables)
         // Game HUD 也是独立温度消费者:会话活跃且勾选温度时,主面板关闭、
         // 菜单栏不含温度也继续读取 SMC 温度(窗口拖动期临时隐藏不反复启停探针)。
         Publishers.CombineLatest(
@@ -246,11 +251,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // 启动 Sparkle 自更新(仅直接分发版;App Store 版更新交由商店管理)。
-        // 初始化即开始后台定时检查。
-        #if DIRECT_DISTRIBUTION
-        _ = UpdateService.shared
-        #endif
         // 预览标记只写入独立测试产物，正式 Info.plist 不含这些键。
         if ProcessInfo.processInfo.environment["HAGIMI_PANEL_BENCH"] == "full-lifecycle" {
             Task { [weak self] in

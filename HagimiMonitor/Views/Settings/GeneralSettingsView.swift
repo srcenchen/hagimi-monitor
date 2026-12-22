@@ -6,7 +6,7 @@ import ServiceManagement
 
 struct GeneralSettingsView: View {
     @ObservedObject var settings: MonitorSettings
-    @ObservedObject var store: MonitorStore
+    let store: MonitorStore
 
     /// 外观组分段选择器的统一宽度:宽度由内容自适应时,各行段宽分布
     /// 不同(如「English」与「浅色」字宽差异)导致分段边界错开,视觉不对齐。
@@ -320,7 +320,7 @@ private struct ShortcutKeyCap: View {
 
 private struct MenuBarDisplaySettingsSection: View {
     @ObservedObject var settings: MonitorSettings
-    @ObservedObject var store: MonitorStore
+    let store: MonitorStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -364,6 +364,20 @@ private struct MenuBarDisplaySettingsSection: View {
                 .labelsHidden()
                 .compatibleTabPickerStyle()
                 .frame(width: 220)
+            }
+
+            SettingsDivider()
+
+            SettingsRow(title: String(localized: "settings.menu-bar.refresh"),
+                        subtitle: String(localized: "settings.menu-bar.refresh.detail")) {
+                Picker(String(localized: "settings.menu-bar.refresh"), selection: $settings.menuBarRefreshInterval) {
+                    ForEach(MenuBarRefreshInterval.allCases, id: \.rawValue) { interval in
+                        Text(Duration.seconds(interval.rawValue).formatted(.units(allowed: [.seconds], width: .abbreviated)))
+                            .tag(interval)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 106)
             }
 
             if settings.menuBarDisplayMode == .ring {

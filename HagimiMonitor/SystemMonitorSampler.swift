@@ -10,6 +10,7 @@ nonisolated final class SystemMonitorSampler: Sendable {
     private let networkSampler: NetworkSampler
     private let samplers: [MonitorKind: MonitorSampler]
     #if DIRECT_DISTRIBUTION
+    private let processEnergySampler = ProcessEnergySampler()
     private let powerSampler: any IOReportPowerSampling
     init(powerSampler: any IOReportPowerSampling = IOReportPowerSampler.shared) {
         self.powerSampler = powerSampler
@@ -52,11 +53,15 @@ nonisolated final class SystemMonitorSampler: Sendable {
         sample(kinds: MonitorKind.samplerBackedCases, previousModules: previousModules)
     }
 
-    func sample(kinds: some Sequence<MonitorKind>, previousModules: [MonitorModule]) -> Result<SystemMonitorSnapshot, SamplingError> {
+    func sample(kinds: some Sequence<MonitorKind>, previousModules: [MonitorModule],
+                menuBarOnly: Bool = false, needsComponentPower: Bool = true,
+                needsProcessEnergy: Bool = false) -> Result<SystemMonitorSnapshot, SamplingError> {
         autoreleasepool {
             let requestedKinds = Array(kinds)
             #if DIRECT_DISTRIBUTION
-            let power = requestedKinds.contains { [.gpu, .memory, .battery].contains($0) } ? powerSampler.sample() : nil
+            // 不传 nil，否则各采样器会退回到独立读取 IOReport 的路径。
+            let readPower = needsComponentPower && requestedKinds.contains { [.gpu, .memory, .battery].contains($0) }
+            let power = readPower ? powerSampler.sample() : IOReportPowerSample()
             #endif
             var modulesByKind = Dictionary(uniqueKeysWithValues: previousModules.map { ($0.kind, $0) })
             var errors: [SamplingError] = []
@@ -70,15 +75,20 @@ nonisolated final class SystemMonitorSampler: Sendable {
                     continue
                 }
                 let previous = modulesByKind[kind]
-                let module: MonitorModule
                 #if DIRECT_DISTRIBUTION
-                if let consumer = sampler as? any IOReportPowerConsuming, let power {
+                var module: MonitorModule
+                if menuBarOnly, let battery = sampler as? BatterySampler {
+                    module = battery.sampleMenuBar(power: power)
+                } else if let consumer = sampler as? any IOReportPowerConsuming {
                     module = consumer.sample(previous: previous, power: power)
                 } else {
                     module = sampler.sample(previous: previous)
                 }
+                if kind == .battery, needsProcessEnergy, !module.isPlaceholder {
+                    module.processEnergy = processEnergySampler.sample()
+                }
                 #else
-                module = sampler.sample(previous: previous)
+                let module = sampler.sample(previous: previous)
                 #endif
 
                 if let previous {
@@ -122,12 +132,15 @@ nonisolated final class SystemMonitorSampler: Sendable {
     func sampleAsync(
         kinds: Set<MonitorKind>,
         previousModules: [MonitorModule],
+        menuBarOnly: Bool, needsComponentPower: Bool, needsProcessEnergy: Bool,
         on queue: DispatchQueue,
         completion: @escaping @MainActor @Sendable (Result<SystemMonitorSnapshot, SamplingError>) -> Void
     ) {
         queue.async { [weak self] in
             guard let self else { return }
-            let result = self.sample(kinds: kinds, previousModules: previousModules)
+            let result = self.sample(kinds: kinds, previousModules: previousModules,
+                menuBarOnly: menuBarOnly, needsComponentPower: needsComponentPower,
+                needsProcessEnergy: needsProcessEnergy)
             Task { @MainActor in
                 completion(result)
             }

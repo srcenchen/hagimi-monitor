@@ -9963,6 +9963,38 @@
         }
       }
     },
+    "settings.menu-bar.refresh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh interval"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新间隔"
+          }
+        }
+      }
+    },
+    "settings.menu-bar.refresh.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies to the menu bar. Opening the panel restores live sampling."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅影响菜单栏。打开面板时恢复实时采样。"
+          }
+        }
+      }
+    },
     "settings.metrics": {
       "localizations": {
         "en": {

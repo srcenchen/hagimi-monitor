@@ -82,8 +82,6 @@ nonisolated final class BatterySampler: MonitorSampler, @unchecked Sendable {
 
     #if DIRECT_DISTRIBUTION
     private var componentPower = IOReportPowerSample()
-    /// 分应用能耗占比：逐帧推进 rusage 基线，供电页排名榜消费。
-    private var processEnergy: ProcessEnergyBreakdown?
     #endif
 
     deinit {
@@ -104,12 +102,19 @@ nonisolated final class BatterySampler: MonitorSampler, @unchecked Sendable {
     /// 同一系统帧由调用方共享的分项读数；此入口不自行访问 IOReport。
     func sample(previous: MonitorModule?, power: IOReportPowerSample) -> MonitorModule {
         componentPower = power
-        processEnergy = ProcessEnergySampler.shared.sample()
         return sampleBattery()
     }
     #endif
 
-    private func sampleBattery() -> MonitorModule {
+    #if DIRECT_DISTRIBUTION
+    /// 仅菜单栏时保持整机功耗解算口径，跳过健康度与充电上限的外部工具。
+    func sampleMenuBar(power: IOReportPowerSample) -> MonitorModule {
+        componentPower = power
+        return sampleBattery(diagnostics: false)
+    }
+    #endif
+
+    private func sampleBattery(diagnostics: Bool = true) -> MonitorModule {
 
         let source: BatteryPowerSourceSnapshot
         switch powerSourceReader() {
@@ -129,8 +134,8 @@ nonisolated final class BatterySampler: MonitorSampler, @unchecked Sendable {
         let isCharging = source.isCharging
         let connected = source.isConnectedToPower
 
-        let smart = smartBatteryInfo(isCharging: isCharging)
-        let health = healthProbe.percent()
+        let smart = smartBatteryInfo(isCharging: isCharging, diagnostics: diagnostics)
+        let health = diagnostics ? healthProbe.percent() : nil
         let adapterWatts = smart.adapterWatts ?? externalAdapterWatts()
         let chargingPower = connected
             ? (smart.telemetryChargingWatts ?? smart.chargingPowerWatts)
@@ -257,17 +262,13 @@ nonisolated final class BatterySampler: MonitorSampler, @unchecked Sendable {
             MonitorMetric(name: "time-at-high-soc", value: smart.timeAtHighSocMinutes.map { "\($0 / 60) h" } ?? "--", numericValue: smart.timeAtHighSocMinutes.map { Double($0 / 60) }, unit: " h")
         ])
 
-        var module = MonitorModule(
+        return MonitorModule(
             kind: .battery,
             value: percentage,
             summary: percent(percentage),
             metrics: metrics,
             samples: seedSamples(percentage)
         )
-        #if DIRECT_DISTRIBUTION
-        module.processEnergy = processEnergy
-        #endif
-        return module
     }
 
     /// 无电池机型的 AC 直供展示模块:桌面机型稳态,是真实读数(统计计入电源构成)。
@@ -302,17 +303,13 @@ nonisolated final class BatterySampler: MonitorSampler, @unchecked Sendable {
             MonitorMetric(name: "power-in", value: wattString(powerInWatts), numericValue: powerInWatts, unit: " W"),
             MonitorMetric(name: "pd-contract", value: pdContract ?? "--")
         ])
-        var module = MonitorModule(
+        return MonitorModule(
             kind: .battery,
             value: 100,
             summary: "ac-power",
             metrics: metrics,
             samples: seedSamples(100)
         )
-        #if DIRECT_DISTRIBUTION
-        module.processEnergy = processEnergy
-        #endif
-        return module
     }
 
     /// 直连版先读 SMC `PSTR`（约每秒更新）。读不到时再退回注册表里的 SystemLoad。
@@ -361,7 +358,7 @@ nonisolated final class BatterySampler: MonitorSampler, @unchecked Sendable {
         )
     }
 
-    private func smartBatteryInfo(isCharging: Bool) -> SmartBatteryInfo {
+    private func smartBatteryInfo(isCharging: Bool, diagnostics: Bool) -> SmartBatteryInfo {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != IO_OBJECT_NULL else {
             return SmartBatteryInfo()
@@ -412,7 +409,7 @@ nonisolated final class BatterySampler: MonitorSampler, @unchecked Sendable {
         // 充电限制(%):macOS 26.4+ 支持 80/85/90/95/100 五档自选,优化电池充电
         // 也可能随时暂停充电。优先读 IORegistry 的 ChargeLimit 键;键缺失的
         // 系统版本(macOS 27 实测)回退 pmset 探针。
-        let chargeLimit = lookupInt("ChargeLimit") ?? chargeLimitProbe.limit()
+        let chargeLimit = lookupInt("ChargeLimit") ?? (diagnostics ? chargeLimitProbe.limit() : nil)
         let temperature = lookupDouble("Temperature").map { $0 / 100 }
         // 原始当前容量在新系统/固件上更新更可靠；满充字段缺失时依次回退
         // powerd 校准容量与芯片原始最大容量。
