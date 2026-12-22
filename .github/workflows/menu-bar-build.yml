@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           xcodebuild -quiet -project hagimi-monitor.xcodeproj -scheme HagimiMonitorDirect \
-            -configuration Release -destination 'generic/platform=macOS' -arch arm64 \
+            -configuration Release -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build -disableAutomaticPackageResolution \
             CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="" MARKETING_VERSION=1.8.7-1-san \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
